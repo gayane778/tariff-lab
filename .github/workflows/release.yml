@@ -56,3 +56,38 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: dist/
+
+  decision:
+    name: Release decision
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read     # run history: find the last published commit
+      contents: read
+    outputs:
+      decision: ${{ steps.decide.outputs.decision }}
+      decided_by: ${{ steps.decide.outputs.decided_by }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Compare with the last published commit
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_gate.py compare
+
+      - name: Decide
+        id: decide
+        if: ${{ !cancelled() }}
+        run: python3 scripts/release_gate.py decide
