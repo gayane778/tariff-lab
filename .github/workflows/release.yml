@@ -87,6 +87,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release_gate.py compare
 
+      # The AI steps run only for UI-only changes. Any failure here leaves no
+      # reply, and the Decide step turns a missing reply into review.
+      - name: Set up Node.js
+        if: steps.compare.outputs.ai_eligible == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+
+      - name: Install Claude Code CLI
+        if: steps.compare.outputs.ai_eligible == 'true'
+        continue-on-error: true
+        run: npm install -g @anthropic-ai/claude-code@2.1.345
+
+      - name: AI review of the UI diff
+        if: steps.compare.outputs.ai_eligible == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # the only step that sees the key
+        run: python3 scripts/ai_review.py
+
       - name: Decide
         id: decide
         if: ${{ !cancelled() }}
