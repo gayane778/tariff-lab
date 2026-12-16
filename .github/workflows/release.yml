@@ -39,3 +39,20 @@ jobs:
 
       - name: Build static site
         run: python3 app.py --build
+
+      - name: Check build output
+        run: |
+          for file in dist/index.html dist/api/plans.json; do
+            test -s "$file" || { echo "::error::Missing build output: $file"; exit 1; }
+          done
+          leaked=$(find dist -type f \( -name '*.py' -o -name '*.sql' -o -name '*.sqlite*' -o -name '.env*' -o -name '*.pem' -o -name '*.key' \))
+          if [ -n "$leaked" ]; then
+            echo "::error::Files that must not be published:"; echo "$leaked"; exit 1
+          fi
+          find dist -type f | sort
+
+      - name: Upload Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/
