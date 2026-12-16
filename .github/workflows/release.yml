@@ -117,3 +117,59 @@ jobs:
         id: decide
         if: ${{ !cancelled() }}
         run: python3 scripts/release_gate.py decide
+
+  publish:
+    name: Publish catalog
+    needs: [build, decision]
+    # Only a push to main with a validated decision can publish.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (needs.decision.outputs.decision == 'auto' || needs.decision.outputs.decision == 'review')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read    # confirm the candidate is still the head of main
+      pages: write
+      id-token: write
+    # One of two fixed names, picked from the validated decision. Anything that
+    # is not exactly "auto" lands in review-required. Model text is never used.
+    environment:
+      name: ${{ needs.decision.outputs.decision == 'auto' && 'github-pages' || 'review-required' }}
+      url: ${{ steps.deploy.outputs.page_url }}
+    # One release at a time; a newer push waits instead of racing this one.
+    concurrency:
+      group: publish-catalog
+      cancel-in-progress: false
+    steps:
+      - name: Confirm the candidate is still the latest commit on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main moved to $head; this run built $GITHUB_SHA. Not publishing an outdated candidate."
+            exit 1
+          fi
+          echo "Candidate $GITHUB_SHA is still the head of main."
+
+      - name: Deploy the tested artifact from this run
+        id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Record the release
+        env:
+          DECISION: ${{ needs.decision.outputs.decision }}
+          DECIDED_BY: ${{ needs.decision.outputs.decided_by }}
+          ENVIRONMENT: ${{ needs.decision.outputs.decision == 'auto' && 'github-pages' || 'review-required' }}
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+        run: |
+          {
+            echo "## Published"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Decision | $DECISION ($DECIDED_BY) |"
+            echo "| Environment | $ENVIRONMENT |"
+            echo "| Site | $PAGE_URL |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $GITHUB_SHA to $PAGE_URL via $ENVIRONMENT"

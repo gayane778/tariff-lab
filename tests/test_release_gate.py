@@ -203,5 +203,29 @@ class ReviewerRule(unittest.TestCase):
                 self.assertFalse(check_reviewer_rule(env)[0])
 
 
+class WorkflowContract(unittest.TestCase):
+    """The gate finds its baseline by job name and must only use fixed environment names."""
+
+    def setUp(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
+        self.text = workflow.read_text(encoding="utf-8")
+
+    def test_publish_job_name_matches_the_baseline_search(self):
+        from scripts.release_gate import PUBLISH_JOB
+        self.assertIn(f"name: {PUBLISH_JOB}\n", self.text)
+
+    def test_environment_is_one_of_two_fixed_names(self):
+        self.assertIn("name: ${{ needs.decision.outputs.decision == 'auto' && 'github-pages' "
+                      "|| 'review-required' }}", self.text)
+        self.assertNotIn("environment: ${{", self.text)
+
+    def test_only_the_publish_job_can_write_pages(self):
+        before_publish, publish = self.text.split("\n  publish:\n")
+        self.assertNotIn("pages: write", before_publish)
+        self.assertNotIn("id-token: write", before_publish)
+        self.assertIn("pages: write", publish)
+        self.assertIn("id-token: write", publish)
+
+
 if __name__ == "__main__":
     unittest.main()
