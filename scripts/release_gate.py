@@ -175,6 +175,7 @@ def write_summary(state, final):
         f"| Decided by | {final['decided_by']} |",
         f"| Reason | {safe(final['reason'])} |",
         f"| Baseline note | {safe(state.get('note', ''))} |",
+        f"| AI reviewer | {safe(state.get('ai_note') or 'not consulted')} |",
         "",
         f"### Changed paths ({len(paths)})",
         "",
@@ -227,8 +228,10 @@ def cmd_decide():
     except (OSError, ValueError) as error:
         state = {"candidate": os.environ.get("GITHUB_SHA", ""), "baseline": None,
                  "paths": [], "note": f"Comparison result unavailable: {error}"}
-    reply_file = directory / "ai_reply.json"
+    reply_file, note_file = directory / "ai_reply.json", directory / "ai_note.txt"
     reply = reply_file.read_text(encoding="utf-8") if reply_file.is_file() else None
+    if note_file.is_file():
+        state["ai_note"] = note_file.read_text(encoding="utf-8")
     final = decide(state.get("baseline"), state.get("paths") or [], reply)
     write_outputs(final)
     write_summary(state, final)
