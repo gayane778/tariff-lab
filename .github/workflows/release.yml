@@ -81,6 +81,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Verify the reviewer rule
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_gate.py check-reviewer
+
       - name: Compare with the last published commit
         id: compare
         env:

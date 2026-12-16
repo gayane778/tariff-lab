@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.release_gate import (AUTO, REVIEW, changed_paths, decide, find_baseline,
-                                  is_ancestor, parse_ai_reply)
+from scripts.release_gate import (AUTO, REVIEW, changed_paths, check_reviewer_rule, decide,
+                                  find_baseline, is_ancestor, parse_ai_reply)
 
 BASE = "a" * 40
 AI_AUTO = json.dumps({"decision": "auto", "reason": "Only a button label changed."})
@@ -179,6 +179,28 @@ class Baseline(unittest.TestCase):
         runs = [run(30, "c" * 40, event="pull_request", branch="feature"), run(20, "b" * 40)]
         sha, _, _ = find_baseline(self.fake_fetch(runs, {30, 20}), "o/r", 99, lambda s: True)
         self.assertEqual(sha, "b" * 40)
+
+
+def environment(reviewers=("gayane778",), bypass=False, name="review-required"):
+    rules = [{"type": "branch_policy"}]
+    if reviewers is not None:
+        rules.insert(0, {"type": "required_reviewers", "prevent_self_review": False,
+                         "reviewers": [{"type": "User", "reviewer": {"login": r}} for r in reviewers]})
+    return {"name": name, "can_admins_bypass": bypass, "protection_rules": rules}
+
+
+class ReviewerRule(unittest.TestCase):
+    def test_configured_rule_passes(self):
+        ok, message = check_reviewer_rule(environment())
+        self.assertTrue(ok)
+        self.assertIn("gayane778", message)
+
+    def test_broken_or_missing_rule_stops_the_release(self):
+        for env in (environment(reviewers=None), environment(reviewers=()),
+                    environment(bypass=True), environment(name="github-pages"),
+                    {"message": "Not Found"}, None, []):
+            with self.subTest(env=env):
+                self.assertFalse(check_reviewer_rule(env)[0])
 
 
 if __name__ == "__main__":

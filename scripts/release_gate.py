@@ -9,6 +9,7 @@ and its answer can only be accepted when every rule below has already passed.
   * UI-only change, valid AI answer         -> auto or review (AI)
 
 Usage in the workflow:
+  python3 scripts/release_gate.py check-reviewer  # stop if review-required lost its reviewer
   python3 scripts/release_gate.py compare   # find baseline, list changed paths
   python3 scripts/release_gate.py decide    # apply the rules, write outputs
 """
@@ -144,6 +145,38 @@ def github_fetch(token):
     return fetch
 
 
+# ---------------------------------------------------------------- reviewer rule
+
+REVIEW_ENVIRONMENT = "review-required"
+
+
+def check_reviewer_rule(environment):
+    """Return (ok, message) for the review-required environment as GitHub reports it."""
+    if not isinstance(environment, dict) or environment.get("name") != REVIEW_ENVIRONMENT:
+        return False, f"Environment {REVIEW_ENVIRONMENT} was not returned by GitHub."
+    rules = environment.get("protection_rules") or []
+    reviewers = [entry.get("reviewer", {}).get("login") or entry.get("reviewer", {}).get("slug")
+                 for rule in rules if rule.get("type") == "required_reviewers"
+                 for entry in rule.get("reviewers") or []]
+    reviewers = [name for name in reviewers if name]
+    if not reviewers:
+        return False, f"{REVIEW_ENVIRONMENT} has no required reviewer."
+    if environment.get("can_admins_bypass", True):
+        return False, f"{REVIEW_ENVIRONMENT} lets administrators bypass the reviewer."
+    return True, f"{REVIEW_ENVIRONMENT} requires approval by: {', '.join(reviewers)}."
+
+
+def cmd_check_reviewer():
+    try:
+        environment = github_fetch(os.environ["GH_TOKEN"])(
+            f"{API}/repos/{os.environ['GITHUB_REPOSITORY']}/environments/{REVIEW_ENVIRONMENT}")
+        ok, message = check_reviewer_rule(environment)
+    except Exception as error:
+        ok, message = False, f"Could not read the {REVIEW_ENVIRONMENT} environment: {error}"
+    print(message if ok else f"::error::{message} Release stopped.")
+    return 0 if ok else 1
+
+
 # ---------------------------------------------------------------- workflow I/O
 
 def one_line(text, limit=500):
@@ -239,9 +272,10 @@ def cmd_decide():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["compare", "decide"])
+    parser.add_argument("command", choices=["check-reviewer", "compare", "decide"])
     args = parser.parse_args(argv)
-    {"compare": cmd_compare, "decide": cmd_decide}[args.command]()
+    return {"check-reviewer": cmd_check_reviewer, "compare": cmd_compare,
+            "decide": cmd_decide}[args.command]()
 
 
 if __name__ == "__main__":
